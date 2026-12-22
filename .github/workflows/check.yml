@@ -37,3 +37,22 @@ jobs:
           cp -R ddev/Build/Products/Release-iphoneos "$RUNNER_TEMP/out"; ditto -c -k "$RUNNER_TEMP/out/publik ghost.app" app.zip
       - uses: actions/upload-artifact@v4
         with: { name: "app-${{ matrix.os }}", path: app.zip }
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo $X; sudo xcode-select -s $X
+      - run: cd core && cargo test
+      - run: sh core/build-xcframework.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: xcframework-intel, path: GhostCore.xcframework }
+      - name: device build
+        run: |
+          touch publik-app-token.txt App/publik-app-token.txt
+          xcodebuild -project PublikGhost.xcodeproj -scheme PublikGhost -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ddev CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -30; test ${PIPESTATUS[0]} = 0
+          ditto -c -k "ddev/Build/Products/Release-iphoneos/publik ghost.app" app.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: app-intel, path: app.zip }
