@@ -2,16 +2,19 @@ name: check
 on: { push: { branches: ['ci/**'] } }
 jobs:
   build:
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+      - run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo $X; sudo xcode-select -s $X
       - run: xcodebuild -version && xcrun simctl list devices available | tail -30
       - run: cd core && cargo test
       - run: sh core/build-xcframework.sh
       - uses: actions/upload-artifact@v4
-        with: { name: xcframework, path: GhostCore.xcframework }
+        with: { name: xcframework-${{ matrix.os }}, path: GhostCore.xcframework }
       - name: test
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone 17')][0])")
@@ -27,10 +30,10 @@ jobs:
           xcrun simctl ui "$SIM" appearance dark; sleep 2; xcrun simctl launch --terminate-running-process "$SIM" com.publikhq.ghost -demo setup-wireguard; sleep 6; xcrun simctl io "$SIM" screenshot shots/setup-wireguard-dark.png
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: shots }
+        with: { name: shots-${{ matrix.os }}, path: shots }
       - name: device build
         run: |
           xcodebuild -project PublikGhost.xcodeproj -scheme PublikGhost -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ddev CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -30; test ${PIPESTATUS[0]} = 0
           cp -R ddev/Build/Products/Release-iphoneos "$RUNNER_TEMP/out"; ditto -c -k "$RUNNER_TEMP/out/publik ghost.app" app.zip
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: app.zip }
+        with: { name: app-${{ matrix.os }}, path: app.zip }
